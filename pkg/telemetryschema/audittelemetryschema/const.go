@@ -132,8 +132,22 @@ var auditLogColumns = map[string]*schema.Column{
 	"event_name":           {Name: "event_name", Type: schema.ColumnTypeString},
 }
 
+var dbName string
+
+func Init(databaseName string) {
+	if databaseName != "" {
+		dbName = databaseName
+	}
+}
+
+func DBName() string {
+	if dbName != "" {
+		return dbName
+	}
+	return "signoz_audit"
+}
+
 const (
-	DBName                      = "signoz_audit"
 	AuditLogsTableName          = "distributed_logs"
 	AuditLogsLocalTableName     = "logs"
 	TagAttributesTableName      = "distributed_tag_attributes"

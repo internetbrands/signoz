@@ -76,7 +76,7 @@ func NewLogsBodyTarget() Target {
 			ColumnType:   "JSON()",
 			FieldContext: telemetrytypes.FieldContextBody,
 		},
-		logstelemetryschema.DBName,
+		logstelemetryschema.DBName(),
 		logstelemetryschema.LogsV2LocalTableName,
 		logstelemetryschema.LogsV2BodyV2Column,
 	)
@@ -92,7 +92,7 @@ func NewTracesAttributesTarget() Target {
 			ColumnType:   "JSON()",
 			FieldContext: telemetrytypes.FieldContextAttribute,
 		},
-		tracestelemetryschema.DBName,
+		tracestelemetryschema.DBName(),
 		tracestelemetryschema.SpanIndexV3LocalTableName,
 		tracestelemetryschema.SpanAttributesColumn,
 	)

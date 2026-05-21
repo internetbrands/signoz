@@ -76,7 +76,7 @@ func NewTraceStore(ts telemetrystore.TelemetryStore, metadataStore telemetrytype
 func (s *traceStore) GetTraceBounds(ctx context.Context, traceID string) (*spantypes.TraceBounds, error) {
 	sb := sqlbuilder.NewSelectBuilder()
 	sb.Select("trace_id", "min(start) AS start", "max(end) AS end", "sum(num_spans) AS num_spans")
-	sb.From(fmt.Sprintf("%s.%s", spantypes.TraceDB, spantypes.TraceSummaryTable))
+	sb.From(fmt.Sprintf("%s.%s", tracestelemetryschema.DBName(), spantypes.TraceSummaryTable))
 	sb.Where(sb.E("trace_id", traceID))
 	sb.GroupBy("trace_id")
 	query, args := sb.BuildWithFlavor(sqlbuilder.ClickHouse)
@@ -95,7 +95,7 @@ func (s *traceStore) GetTraceBounds(ctx context.Context, traceID string) (*spant
 }
 
 func (s *traceStore) GetTraceStats(ctx context.Context, orgID valuer.UUID, traceID string, bounds *spantypes.TraceBounds) (*spantypes.TraceStats, error) {
-	table := fmt.Sprintf("%s.%s", spantypes.TraceDB, spantypes.TraceTable)
+	table := fmt.Sprintf("%s.%s", tracestelemetryschema.DBName(), spantypes.TraceTable)
 	spans := sqlbuilder.NewSelectBuilder()
 
 	genAIColumns, err := s.genAISpanColumns(ctx, orgID, bounds, spans)
@@ -245,7 +245,7 @@ func (s *traceStore) GetMinimalSpans(ctx context.Context, traceID string, start,
 		"parent_span_id", "timestamp", "duration_nano", "has_error",
 		colServiceName,
 	)
-	sb.From(fmt.Sprintf("%s.%s", spantypes.TraceDB, spantypes.TraceTable))
+	sb.From(fmt.Sprintf("%s.%s", tracestelemetryschema.DBName(), spantypes.TraceTable))
 	sb.Where(
 		sb.E("trace_id", traceID),
 		sb.GE("ts_bucket_start", start.Unix()-1800),
@@ -292,7 +292,7 @@ func (s *traceStore) GetTraceSpansByIDs(ctx context.Context, traceID string, sta
 func selectStorableSpans() *sqlbuilder.SelectBuilder {
 	sb := sqlbuilder.NewSelectBuilder()
 	sb.Select(storableSpanColumns...)
-	sb.From(fmt.Sprintf("%s.%s", spantypes.TraceDB, spantypes.TraceTable))
+	sb.From(fmt.Sprintf("%s.%s", tracestelemetryschema.DBName(), spantypes.TraceTable))
 	return sb
 }
 
@@ -305,7 +305,7 @@ func (s *traceStore) GetThreadSpans(ctx context.Context, orgID valuer.UUID, trac
 		"attributes", "attributes_string", "attributes_number", "attributes_bool",
 		"events", "links as references",
 	)
-	sb.From(fmt.Sprintf("%s.%s", spantypes.TraceDB, spantypes.TraceTable))
+	sb.From(fmt.Sprintf("%s.%s", tracestelemetryschema.DBName(), spantypes.TraceTable))
 	keys, err := s.genAIFieldKeys(ctx, orgID, aiobservabilitytypes.GenAISpanGateKeys)
 	if err != nil {
 		return nil, err
@@ -358,7 +358,7 @@ func (s *traceStore) GetThreadSpans(ctx context.Context, orgID valuer.UUID, trac
 func (s *traceStore) GetThreadCursor(ctx context.Context, traceID string, bounds *spantypes.TraceBounds, spanID string) (*spantypes.ThreadCursor, error) {
 	sb := sqlbuilder.NewSelectBuilder()
 	sb.Select("toUnixTimestamp64Nano(timestamp)")
-	sb.From(fmt.Sprintf("%s.%s", spantypes.TraceDB, spantypes.TraceTable))
+	sb.From(fmt.Sprintf("%s.%s", tracestelemetryschema.DBName(), spantypes.TraceTable))
 	sb.Where(
 		sb.E("trace_id", traceID),
 		sb.GE("ts_bucket_start", bounds.Start.Unix()-1800),
@@ -395,7 +395,7 @@ func (s *traceStore) GetFlamegraphSpans(ctx context.Context, traceID string, sta
 		"any(resources_string) AS resources_string",
 		"any(scope) AS scope",
 	)
-	sb.From(fmt.Sprintf("%s.%s", spantypes.TraceDB, spantypes.TraceTable))
+	sb.From(fmt.Sprintf("%s.%s", tracestelemetryschema.DBName(), spantypes.TraceTable))
 	conditions := []string{
 		sb.E("trace_id", traceID),
 		sb.GE("ts_bucket_start", start.Unix()-1800),
@@ -428,7 +428,7 @@ func (s *traceStore) GetSpanCountByField(ctx context.Context, traceID string, bo
 	}
 	sb := sqlbuilder.NewSelectBuilder()
 	sb.Select(fieldExpr+" AS field_value", "count(DISTINCT span_id) AS count")
-	sb.From(fmt.Sprintf("%s.%s", spantypes.TraceDB, spantypes.TraceTable))
+	sb.From(fmt.Sprintf("%s.%s", tracestelemetryschema.DBName(), spantypes.TraceTable))
 	sb.Where(
 		sb.E("trace_id", traceID),
 		sb.GE("ts_bucket_start", bounds.Start.Unix()-1800),
@@ -462,7 +462,7 @@ func (s *traceStore) GetSpanDurationByField(ctx context.Context, traceID string,
 		"toUnixTimestamp64Nano(timestamp) AS start_ns",
 		"start_ns + duration_nano AS end_ns",
 	)
-	allSpansSB.From(fmt.Sprintf("%s.%s", spantypes.TraceDB, spantypes.TraceTable))
+	allSpansSB.From(fmt.Sprintf("%s.%s", tracestelemetryschema.DBName(), spantypes.TraceTable))
 	allSpansSB.Where(
 		allSpansSB.E("trace_id", traceID),
 		allSpansSB.GE("ts_bucket_start", bounds.Start.Unix()-1800),

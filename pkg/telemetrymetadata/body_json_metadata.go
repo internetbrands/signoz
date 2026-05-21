@@ -36,7 +36,9 @@ var (
 
 var logsBodyPromotedEntry = promotetypes.NewLogsBodyTarget().Entry
 
-var logsBodyIndexLookup = promotetypes.NewLogsBodyTarget().JSONIndexLookup()
+func logsBodyIndexLookup() telemetrytypes.JSONIndexLookup {
+	return promotetypes.NewLogsBodyTarget().JSONIndexLookup()
+}
 
 // ClickHouse stores a `col.path::Type` skip index expression as CAST(col.path, 'Type');
 // a backtick-quoted path may hold any character, parentheses included.
@@ -148,7 +150,7 @@ func (t *telemetryMetaStore) getJSONPathIndexes(ctx context.Context, paths ...st
 	}
 
 	// list indexes for the paths
-	indexes, err := t.ListJSONIndexes(ctx, logsBodyIndexLookup, filteredPaths...)
+	indexes, err := t.ListJSONIndexes(ctx, logsBodyIndexLookup(), filteredPaths...)
 	if err != nil {
 		return nil, errors.WrapInternalf(err, CodeFailLoadLogsJSONIndexes, "failed to list JSON path indexes")
 	}
@@ -262,7 +264,7 @@ func (t *telemetryMetaStore) ListJSONValues(ctx context.Context, path string, li
 		path = logstelemetryschema.BodyV2ColumnPrefix + path
 	}
 
-	from := fmt.Sprintf("%s.%s", logstelemetryschema.DBName, logstelemetryschema.LogsV2TableName)
+	from := fmt.Sprintf("%s.%s", logstelemetryschema.DBName(), logstelemetryschema.LogsV2TableName)
 	colExpr := func(typ telemetrytypes.JSONDataType) string {
 		return fmt.Sprintf("dynamicElement(%s, '%s')", path, typ.StringValue())
 	}
@@ -409,7 +411,7 @@ func (t *telemetryMetaStore) isPathPromoted(ctx context.Context, entry telemetry
 	ctx = withTelemetryContext(ctx, entry.Signal, "isPathPromoted")
 	split := strings.Split(path, telemetrytypes.ArraySep)
 	pathSegment := split[0]
-	query := fmt.Sprintf("SELECT 1 FROM %s.%s WHERE signal = ? AND column_name = ? AND field_context = ? AND field_name = ? LIMIT 1", DBName, PromotedPathsTableName)
+	query := fmt.Sprintf("SELECT 1 FROM %s.%s WHERE signal = ? AND column_name = ? AND field_context = ? AND field_name = ? LIMIT 1", DBName(), PromotedPathsTableName)
 	rows, err := t.telemetrystore.ClickhouseDB().Query(ctx, query, entry.Signal, entry.ColumnName, entry.FieldContext, pathSegment)
 	if err != nil {
 		return false, errors.WrapInternalf(err, CodeFailCheckPathPromoted, "failed to check if path %s is promoted", path)
@@ -421,7 +423,7 @@ func (t *telemetryMetaStore) isPathPromoted(ctx context.Context, entry telemetry
 
 func (t *telemetryMetaStore) GetPromotedPaths(ctx context.Context, entry telemetrytypes.EvolutionEntry, paths ...string) (map[string]bool, error) {
 	ctx = withTelemetryContext(ctx, entry.Signal, "GetPromotedPaths")
-	sb := sqlbuilder.Select("field_name").From(fmt.Sprintf("%s.%s", DBName, PromotedPathsTableName))
+	sb := sqlbuilder.Select("field_name").From(fmt.Sprintf("%s.%s", DBName(), PromotedPathsTableName))
 	conditions := []string{
 		sb.Equal("signal", entry.Signal),
 		sb.Equal("column_name", entry.ColumnName),
@@ -468,7 +470,7 @@ func CleanPathPrefixes(path string) string {
 func (t *telemetryMetaStore) PromotePaths(ctx context.Context, entry telemetrytypes.EvolutionEntry, paths ...string) error {
 	ctx = withTelemetryContext(ctx, entry.Signal, "PromotePaths")
 	batch, err := t.telemetrystore.ClickhouseDB().PrepareBatch(ctx,
-		fmt.Sprintf("INSERT INTO %s.%s (signal, column_name, column_type, field_context, field_name, version, release_time) VALUES", DBName,
+		fmt.Sprintf("INSERT INTO %s.%s (signal, column_name, column_type, field_context, field_name, version, release_time) VALUES", DBName(),
 			PromotedPathsTableName))
 	if err != nil {
 		return errors.WrapInternalf(err, CodeFailedToPrepareBatch, "failed to prepare batch")

@@ -20,6 +20,10 @@ import (
 	"github.com/SigNoz/signoz/pkg/flagger"
 	"github.com/SigNoz/signoz/pkg/prometheus"
 	"github.com/SigNoz/signoz/pkg/sqlstore"
+	"github.com/SigNoz/signoz/pkg/telemetrymetadata"
+	"github.com/SigNoz/signoz/pkg/telemetryschema/metertelemetryschema"
+	"github.com/SigNoz/signoz/pkg/telemetryschema/metricstelemetryschema"
+	"github.com/SigNoz/signoz/pkg/telemetryschema/tracestelemetryschema"
 	"github.com/SigNoz/signoz/pkg/telemetrystore"
 	"github.com/SigNoz/signoz/pkg/types"
 	"github.com/SigNoz/signoz/pkg/types/ctxtypes"
@@ -51,6 +55,7 @@ import (
 	"github.com/SigNoz/signoz/pkg/query-service/common"
 	"github.com/SigNoz/signoz/pkg/query-service/constants"
 
+	"github.com/SigNoz/signoz/pkg/analytics"
 	chErrors "github.com/SigNoz/signoz/pkg/query-service/errors"
 	"github.com/SigNoz/signoz/pkg/query-service/model"
 	v3 "github.com/SigNoz/signoz/pkg/query-service/model/v3"
@@ -61,16 +66,12 @@ import (
 const (
 	primaryNamespace          = "clickhouse"
 	archiveNamespace          = "clickhouse-archive"
-	signozTraceDBName         = "signoz_traces"
 	signozDurationMVTable     = "distributed_durationSort"
 	signozUsageExplorerTable  = "distributed_usage_explorer"
 	signozSpansTable          = "distributed_signoz_spans"
 	signozErrorIndexTable     = "distributed_signoz_error_index_v2"
 	signozTraceTableName      = "distributed_signoz_index_v2"
 	signozTraceLocalTableName = "signoz_index_v2"
-	signozMetricDBName        = "signoz_metrics"
-	signozMetadataDbName      = "signoz_metadata"
-	signozMeterDBName         = "signoz_meter"
 	signozMeterSamplesName    = "samples_agg_1d"
 
 	signozSampleLocalTableName = "samples_v4"
@@ -111,6 +112,26 @@ const (
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	NANOSECOND = 1000000000
 )
+
+func signozTraceDBName() string {
+	return tracestelemetryschema.DBName()
+}
+
+func signozMetricDBName() string {
+	return metricstelemetryschema.DBName()
+}
+
+func signozMeterDBName() string {
+	return metertelemetryschema.DBName()
+}
+
+func signozMetadataDbName() string {
+	return telemetrymetadata.DBName()
+}
+
+func signozHistoryDBName() string {
+	return analytics.DBName()
+}
 
 var (
 	ErrNoOperationsTable            = errors.New("no operations table supplied")
@@ -1791,14 +1812,14 @@ func (r *ClickHouseReader) setTTLMetrics(ctx context.Context, orgID string, para
 		coldStorageDuration = int(params.ToColdStorageDuration)
 	}
 	tableNames := []string{
-		signozMetricDBName + "." + signozSampleLocalTableName,
-		signozMetricDBName + "." + signozSamplesAgg5mLocalTableName,
-		signozMetricDBName + "." + signozSamplesAgg30mLocalTableName,
-		signozMetricDBName + "." + signozExpHistLocalTableName,
-		signozMetricDBName + "." + signozTSLocalTableNameV4,
-		signozMetricDBName + "." + signozTSLocalTableNameV46Hrs,
-		signozMetricDBName + "." + signozTSLocalTableNameV41Day,
-		signozMetricDBName + "." + signozTSLocalTableNameV41Week,
+		signozMetricDBName() + "." + signozSampleLocalTableName,
+		signozMetricDBName() + "." + signozSamplesAgg5mLocalTableName,
+		signozMetricDBName() + "." + signozSamplesAgg30mLocalTableName,
+		signozMetricDBName() + "." + signozExpHistLocalTableName,
+		signozMetricDBName() + "." + signozTSLocalTableNameV4,
+		signozMetricDBName() + "." + signozTSLocalTableNameV46Hrs,
+		signozMetricDBName() + "." + signozTSLocalTableNameV41Day,
+		signozMetricDBName() + "." + signozTSLocalTableNameV41Week,
 	}
 	for _, tableName := range tableNames {
 		statusItem, apiErr := r.checkTTLStatusItem(ctx, orgID, tableName)
@@ -2091,7 +2112,7 @@ func (r *ClickHouseReader) GetTTL(ctx context.Context, orgID string, ttlParams *
 	getTracesTTL := func() (*retentiontypes.DBResponseTTL, *model.ApiError) {
 		var dbResp []retentiontypes.DBResponseTTL
 
-		query := fmt.Sprintf("SELECT engine_full FROM system.tables WHERE name='%v' AND database='%v'", r.traceLocalTableName, signozTraceDBName)
+		query := fmt.Sprintf("SELECT engine_full FROM system.tables WHERE name='%v' AND database='%v'", r.traceLocalTableName, signozTraceDBName())
 
 		err := r.db.Select(ctx, &dbResp, query)
 
@@ -2156,7 +2177,7 @@ func (r *ClickHouseReader) GetTTL(ctx context.Context, orgID string, ttlParams *
 		return &retentiontypes.GetTTLResponseItem{TracesTime: delTTL, TracesMoveTime: moveTTL, ExpectedTracesTime: ttlQuery.TTL, ExpectedTracesMoveTime: ttlQuery.ColdStorageTTL, Status: status}, nil
 
 	case retentiontypes.MetricsTTL:
-		tableNameArray := []string{signozMetricDBName + "." + signozSampleTableName}
+		tableNameArray := []string{signozMetricDBName() + "." + signozSampleTableName}
 		tableNameArray = getLocalTableNameArray(tableNameArray)
 		status, apiErr := r.getTTLQueryStatus(ctx, orgID, tableNameArray)
 		if apiErr != nil {
@@ -2964,14 +2985,14 @@ func (r *ClickHouseReader) GetMetricAggregateAttributes(ctx context.Context, org
 				UNION ALL
 				SELECT metric_name FROM %s.%s WHERE metric_name ILIKE $1
 			 )`,
-			signozMetricDBName, signozTSTableNameV41Day,
-			signozMetricDBName, signozTSTableNameV4Reduced)
+			signozMetricDBName(), signozTSTableNameV41Day,
+			signozMetricDBName(), signozTSTableNameV4Reduced)
 	} else {
 		query = fmt.Sprintf(
 			`SELECT DISTINCT metric_name
 			 FROM %s.%s
 			 WHERE metric_name ILIKE $1`,
-			signozMetricDBName, signozTSTableNameV41Day)
+			signozMetricDBName(), signozTSTableNameV41Day)
 	}
 
 	if req.Limit != 0 {
@@ -3051,7 +3072,7 @@ func (r *ClickHouseReader) GetMeterAggregateAttributes(ctx context.Context, orgI
 		 FROM %s.%s
 		 WHERE metric_name ILIKE $1
 		 GROUP BY metric_name,type,temporality,is_monotonic`,
-		signozMeterDBName, signozMeterSamplesName)
+		signozMeterDBName(), signozMeterSamplesName)
 
 	if req.Limit != 0 {
 		query = query + fmt.Sprintf(" LIMIT %d;", req.Limit)
@@ -3106,9 +3127,9 @@ func (r *ClickHouseReader) GetMetricAttributeKeys(ctx context.Context, orgID val
 
 	// skips the internal attributes i.e attributes starting with __
 	if reductionEnabled {
-		query = fmt.Sprintf("SELECT arrayJoin(tagKeys) AS distinctTagKey FROM (SELECT JSONExtractKeys(labels) AS tagKeys FROM %s.%s WHERE metric_name=$1 AND unix_milli >= $2 GROUP BY tagKeys UNION ALL SELECT JSONExtractKeys(labels) AS tagKeys FROM %s.%s WHERE metric_name=$1 AND unix_milli >= $2 GROUP BY tagKeys) WHERE distinctTagKey ILIKE $3 AND distinctTagKey NOT LIKE '\\_\\_%%' GROUP BY distinctTagKey", signozMetricDBName, signozTSTableNameV41Day, signozMetricDBName, signozTSTableNameV4Reduced)
+		query = fmt.Sprintf("SELECT arrayJoin(tagKeys) AS distinctTagKey FROM (SELECT JSONExtractKeys(labels) AS tagKeys FROM %s.%s WHERE metric_name=$1 AND unix_milli >= $2 GROUP BY tagKeys UNION ALL SELECT JSONExtractKeys(labels) AS tagKeys FROM %s.%s WHERE metric_name=$1 AND unix_milli >= $2 GROUP BY tagKeys) WHERE distinctTagKey ILIKE $3 AND distinctTagKey NOT LIKE '\\_\\_%%' GROUP BY distinctTagKey", signozMetricDBName(), signozTSTableNameV41Day, signozMetricDBName(), signozTSTableNameV4Reduced)
 	} else {
-		query = fmt.Sprintf("SELECT arrayJoin(tagKeys) AS distinctTagKey FROM (SELECT JSONExtractKeys(labels) AS tagKeys FROM %s.%s WHERE metric_name=$1 AND unix_milli >= $2 GROUP BY tagKeys) WHERE distinctTagKey ILIKE $3 AND distinctTagKey NOT LIKE '\\_\\_%%' GROUP BY distinctTagKey", signozMetricDBName, signozTSTableNameV41Day)
+		query = fmt.Sprintf("SELECT arrayJoin(tagKeys) AS distinctTagKey FROM (SELECT JSONExtractKeys(labels) AS tagKeys FROM %s.%s WHERE metric_name=$1 AND unix_milli >= $2 GROUP BY tagKeys) WHERE distinctTagKey ILIKE $3 AND distinctTagKey NOT LIKE '\\_\\_%%' GROUP BY distinctTagKey", signozMetricDBName(), signozTSTableNameV41Day)
 	}
 	if req.Limit != 0 {
 		query = query + fmt.Sprintf(" LIMIT %d;", req.Limit)
@@ -3149,7 +3170,7 @@ func (r *ClickHouseReader) GetMeterAttributeKeys(ctx context.Context, req *v3.Fi
 	var response v3.FilterAttributeKeyResponse
 
 	// skips the internal attributes i.e attributes starting with __
-	query = fmt.Sprintf("SELECT DISTINCT arrayJoin(JSONExtractKeys(labels)) as attr_name FROM %s.%s WHERE metric_name=$1 AND attr_name ILIKE $2 AND attr_name NOT LIKE '\\_\\_%%'", signozMeterDBName, signozMeterSamplesName)
+	query = fmt.Sprintf("SELECT DISTINCT arrayJoin(JSONExtractKeys(labels)) as attr_name FROM %s.%s WHERE metric_name=$1 AND attr_name ILIKE $2 AND attr_name NOT LIKE '\\_\\_%%'", signozMeterDBName(), signozMeterSamplesName)
 	if req.Limit != 0 {
 		query = query + fmt.Sprintf(" LIMIT %d;", req.Limit)
 	}
@@ -3192,9 +3213,9 @@ func (r *ClickHouseReader) GetMetricAttributeValues(ctx context.Context, orgID v
 	reductionEnabled := r.fl.BooleanOrEmpty(ctx, flagger.FeatureEnableMetricsReduction, featuretypes.NewFlaggerEvaluationContext(orgID))
 
 	if reductionEnabled {
-		query = fmt.Sprintf("SELECT tagValue FROM (SELECT JSONExtractString(labels, $1) AS tagValue FROM %s.%s WHERE metric_name IN $2 AND JSONExtractString(labels, $3) ILIKE $4 AND unix_milli >= $5 UNION ALL SELECT JSONExtractString(labels, $1) AS tagValue FROM %s.%s WHERE metric_name IN $2 AND JSONExtractString(labels, $3) ILIKE $4 AND unix_milli >= $5) GROUP BY tagValue", signozMetricDBName, signozTSTableNameV41Day, signozMetricDBName, signozTSTableNameV4Reduced)
+		query = fmt.Sprintf("SELECT tagValue FROM (SELECT JSONExtractString(labels, $1) AS tagValue FROM %s.%s WHERE metric_name IN $2 AND JSONExtractString(labels, $3) ILIKE $4 AND unix_milli >= $5 UNION ALL SELECT JSONExtractString(labels, $1) AS tagValue FROM %s.%s WHERE metric_name IN $2 AND JSONExtractString(labels, $3) ILIKE $4 AND unix_milli >= $5) GROUP BY tagValue", signozMetricDBName(), signozTSTableNameV41Day, signozMetricDBName(), signozTSTableNameV4Reduced)
 	} else {
-		query = fmt.Sprintf("SELECT JSONExtractString(labels, $1) AS tagValue FROM %s.%s WHERE metric_name IN $2 AND JSONExtractString(labels, $3) ILIKE $4 AND unix_milli >= $5 GROUP BY tagValue", signozMetricDBName, signozTSTableNameV41Day)
+		query = fmt.Sprintf("SELECT JSONExtractString(labels, $1) AS tagValue FROM %s.%s WHERE metric_name IN $2 AND JSONExtractString(labels, $3) ILIKE $4 AND unix_milli >= $5 GROUP BY tagValue", signozMetricDBName(), signozTSTableNameV41Day)
 	}
 	if req.Limit != 0 {
 		query = query + fmt.Sprintf(" LIMIT %d;", req.Limit)
@@ -3295,7 +3316,7 @@ func (r *ClickHouseReader) GetMetricMetadata(ctx context.Context, orgID valuer.U
 						AND (JSONExtractString(labels, 'service_name') = $3 OR JSONExtractString(labels, 'service.name') = $4)
 				)
 				GROUP BY le
-				ORDER BY le`, signozMetricDBName, signozTSTableNameV41Day, signozMetricDBName, signozTSTableNameV4Reduced)
+				ORDER BY le`, signozMetricDBName(), signozTSTableNameV41Day, signozMetricDBName(), signozTSTableNameV4Reduced)
 		} else {
 			query = fmt.Sprintf(`
 			SELECT JSONExtractString(labels, 'le') AS le
@@ -3305,7 +3326,7 @@ func (r *ClickHouseReader) GetMetricMetadata(ctx context.Context, orgID valuer.U
 				AND type = 'Histogram'
 				AND (JSONExtractString(labels, 'service_name') = $3 OR JSONExtractString(labels, 'service.name') = $4)
 			GROUP BY le
-			ORDER BY le`, signozMetricDBName, signozTSTableNameV41Day)
+			ORDER BY le`, signozMetricDBName(), signozTSTableNameV41Day)
 		}
 
 		rows, err := r.db.Query(ctx, query, metricName, unixMilli, serviceName, serviceName)
@@ -3390,8 +3411,8 @@ func (r *ClickHouseReader) GetLatestReceivedMetric(
 		)
 		group by metric_name
 		limit 1
-		`, signozMetricDBName, signozTSTableNameV4, whereClause,
-			signozMetricDBName, signozTSTableNameV4Reduced, whereClause,
+		`, signozMetricDBName(), signozTSTableNameV4, whereClause,
+			signozMetricDBName(), signozTSTableNameV4Reduced, whereClause,
 		)
 	} else {
 		query = fmt.Sprintf(`
@@ -3400,7 +3421,7 @@ func (r *ClickHouseReader) GetLatestReceivedMetric(
 		where %s
 		group by metric_name
 		limit 1
-		`, signozMetricDBName, signozTSTableNameV4, whereClause,
+		`, signozMetricDBName(), signozTSTableNameV4, whereClause,
 		)
 	}
 
@@ -4548,7 +4569,7 @@ func (r *ClickHouseReader) UpdateMetricsMetadata(ctx context.Context, orgID valu
 
 	// Insert new metadata (keeping history of all updates)
 	insertQuery := fmt.Sprintf(`INSERT INTO %s.%s (metric_name, temporality, is_monotonic, type, description, unit, created_at)
-VALUES ( ?, ?, ?, ?, ?, ?, ?);`, signozMetricDBName, signozUpdatedMetricsMetadataTable)
+VALUES ( ?, ?, ?, ?, ?, ?, ?);`, signozMetricDBName(), signozUpdatedMetricsMetadataTable)
 	valueCtx := context.WithValue(ctx, "clickhouse_max_threads", constants.MetricsExplorerClickhouseThreads)
 	err := r.db.Exec(valueCtx, insertQuery, req.MetricName, req.Temporality, req.IsMonotonic, req.MetricType, req.Description, req.Unit, req.CreatedAt.UnixMilli())
 	if err != nil {
@@ -4588,7 +4609,7 @@ func (r *ClickHouseReader) CheckForLabelsInMetric(ctx context.Context, orgID val
             UNION ALL
             SELECT 1 FROM %s.%s WHERE %s
         )
-        LIMIT 1`, signozMetricDBName, signozTSTableNameV41Day, conditions, signozMetricDBName, signozTSTableNameV4Reduced, conditions)
+        LIMIT 1`, signozMetricDBName(), signozTSTableNameV41Day, conditions, signozMetricDBName(), signozTSTableNameV4Reduced, conditions)
 
 		args = make([]interface{}, 0, (len(labels)+1)*2)
 		for i := 0; i < 2; i++ {
@@ -4602,7 +4623,7 @@ func (r *ClickHouseReader) CheckForLabelsInMetric(ctx context.Context, orgID val
         SELECT count(*) > 0 as has_le
         FROM %s.%s
         WHERE %s
-        LIMIT 1`, signozMetricDBName, signozTSTableNameV41Day, conditions)
+        LIMIT 1`, signozMetricDBName(), signozTSTableNameV41Day, conditions)
 
 		args = make([]interface{}, 0, len(labels)+1)
 		args = append(args, metricName)
@@ -4658,7 +4679,7 @@ func (r *ClickHouseReader) GetUpdatedMetricsMetadata(ctx context.Context, orgID 
 					FROM %s.%s
 					WHERE metric_name IN (%s)
 					GROUP BY metric_name;`,
-			signozMetricDBName,
+			signozMetricDBName(),
 			signozUpdatedMetricsMetadataTable,
 			metricList)
 
@@ -4710,11 +4731,11 @@ func (r *ClickHouseReader) GetUpdatedMetricsMetadata(ctx context.Context, orgID 
 				SELECT metric_name, type, description, temporality, is_monotonic, unit FROM %s.%s WHERE metric_name IN (%s)
 				UNION ALL
 				SELECT metric_name, type, description, temporality, is_monotonic, unit FROM %s.%s WHERE metric_name IN (%s)
-			)`, signozMetricDBName, signozTSTableNameV4, metricList, signozMetricDBName, signozTSTableNameV4Reduced, metricList)
+			)`, signozMetricDBName(), signozTSTableNameV4, metricList, signozMetricDBName(), signozTSTableNameV4Reduced, metricList)
 		} else {
 			query = fmt.Sprintf(`SELECT DISTINCT metric_name, type, description, temporality, is_monotonic, unit
 			FROM %s.%s
-			WHERE metric_name IN (%s)`, signozMetricDBName, signozTSTableNameV4, metricList)
+			WHERE metric_name IN (%s)`, signozMetricDBName(), signozTSTableNameV4, metricList)
 		}
 		valueCtx := context.WithValue(ctx, "clickhouse_max_threads", constants.MetricsExplorerClickhouseThreads)
 		rows, err := r.db.Query(valueCtx, query)
